@@ -113,8 +113,17 @@ fun summarizeCounts(aircraft: List<Aircraft>): Map<String, Int> {
     return counts
 }
 
+private val ICAO_HEX = Regex("^[0-9a-f]{6}$")
+
+/** Globe link for a Mode S address. Returns null when [hex] is not exactly six hex digits. */
+fun globeUrlOrNull(hex: String): String? {
+    val normalized = hex.trim().lowercase()
+    if (!ICAO_HEX.matches(normalized)) return null
+    return "https://globe.adsbexchange.com/?icao=$normalized"
+}
+
 fun globeUrl(hex: String): String {
-    return "https://globe.adsbexchange.com/?icao=${hex.lowercase()}"
+    return globeUrlOrNull(hex) ?: "https://globe.adsbexchange.com/"
 }
 
 fun aircraftLine(item: Aircraft): String {

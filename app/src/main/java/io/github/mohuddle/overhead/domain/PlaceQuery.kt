@@ -1,8 +1,8 @@
 package io.github.mohuddle.overhead.domain
 
-import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import java.net.URLEncoder
 import java.util.Locale
 
@@ -47,7 +47,9 @@ fun classifySet(text: String): SetQuery {
 }
 
 fun placeFromNominatim(query: String, body: String): Place {
-    val rows = Gson().fromJson(body, JsonArray::class.java) ?: JsonArray()
+    val parsed = JsonParser.parseString(body)
+    if (!parsed.isJsonArray) throw IllegalStateException(noMatchMessage(query))
+    val rows = parsed.asJsonArray
     if (rows.size() == 0) throw IllegalStateException(noMatchMessage(query))
     val row = rows[0].asJsonObject
     val lat = row.flexibleDouble("lat")

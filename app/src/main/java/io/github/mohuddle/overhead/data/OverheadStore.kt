@@ -51,7 +51,7 @@ class OverheadStore internal constructor(
 
     suspend fun setAlerted(alerted: Map<String, List<Int>>) {
         preferences.edit { prefs ->
-            prefs[ALERTED] = com.google.gson.Gson().toJson(alerted)
+            prefs[ALERTED] = encodeAlerted(alerted)
         }
     }
 
@@ -119,5 +119,5 @@ private fun androidx.datastore.preferences.core.MutablePreferences.write(config:
     this[RINGS] = config.rings.joinToString(",")
     this[NOTIFY] = config.notify
     this[WATCH] = config.watch
-    this[ALERTED] = com.google.gson.Gson().toJson(config.alerted)
+    this[ALERTED] = encodeAlerted(config.alerted)
 }

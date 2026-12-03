@@ -2,7 +2,7 @@ package io.github.mohuddle.overhead.sky
 
 import io.github.mohuddle.overhead.data.OverheadConfig
 import io.github.mohuddle.overhead.domain.AlertEvent
-import io.github.mohuddle.overhead.domain.globeUrl
+import io.github.mohuddle.overhead.domain.globeUrlOrNull
 
 data class ChannelSpec(
     val id: String,
@@ -25,7 +25,8 @@ sealed class AlertOpen {
 
 fun alertOpen(event: AlertEvent): AlertOpen {
     if (event.extra > 0) return AlertOpen.App
-    return AlertOpen.Globe(globeUrl(event.hex))
+    val url = globeUrlOrNull(event.hex) ?: return AlertOpen.App
+    return AlertOpen.Globe(url)
 }
 
 const val WATCH_TITLE = "Overhead is watching"

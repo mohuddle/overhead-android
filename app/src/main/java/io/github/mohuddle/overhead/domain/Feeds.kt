@@ -14,6 +14,12 @@ private const val MI_PER_NM = 1.150779448
 private const val LIST_RADIUS_MI = 20.0
 private const val QUERY_NM = 25
 
+/** Only the ADS-B Exchange-style fields we read — skip converting the whole aircraft object. */
+private val EXCHANGE_KEYS = listOf(
+    "lat", "lon", "alt_baro", "alt_geom", "hex", "flight", "r", "t", "desc",
+    "gs", "track", "seen_pos", "seen",
+)
+
 data class FeedEndpoint(val name: String, val url: String)
 
 data class FeedChoice(
@@ -81,14 +87,14 @@ private fun readAircraft(
         val rows = if (states is JsonArray) states else JsonArray()
         rows.mapNotNull { element ->
             if (!element.isJsonArray) return@mapNotNull null
-            normalizeOpensky(element.asJsonArray.toLooseList(), origin, rings)
+            normalizeOpensky(element.asJsonArray.toPrimitiveList(), origin, rings)
         }
     } else {
         val rows = root.get("ac")
         if (rows !is JsonArray) throw IllegalStateException("unexpected ADS-B payload")
         rows.mapNotNull { element ->
             if (!element.isJsonObject) return@mapNotNull null
-            normalizeExchange(element.asJsonObject.toLooseMap(), origin, rings)
+            normalizeExchange(element.asJsonObject.toExchangeMap(), origin, rings)
         }
     }
     return filterListed(normalized)
@@ -107,17 +113,24 @@ private fun openskyUrl(lat: Double, lon: Double, nm: Double): String {
 
 private fun format4(value: Double): String = String.format(Locale.US, "%.4f", value)
 
-private fun JsonObject.toLooseMap(): Map<String, Any?> {
-    val map = linkedMapOf<String, Any?>()
-    for ((key, value) in entrySet()) map[key] = value.toLoose()
+private fun JsonObject.toExchangeMap(): Map<String, Any?> {
+    val map = HashMap<String, Any?>(EXCHANGE_KEYS.size)
+    for (key in EXCHANGE_KEYS) {
+        val value = get(key) ?: continue
+        map[key] = value.toPrimitive()
+    }
     return map
 }
 
-private fun JsonArray.toLooseList(): List<Any?> = map { it.toLoose() }
+private fun JsonArray.toPrimitiveList(): List<Any?> {
+    val list = ArrayList<Any?>(size())
+    for (element in this) list += element.toPrimitive()
+    return list
+}
 
-private fun com.google.gson.JsonElement.toLoose(): Any? {
+private fun com.google.gson.JsonElement.toPrimitive(): Any? {
     if (isJsonNull) return null
-    if (!isJsonPrimitive) return toString()
+    if (!isJsonPrimitive) return null
     val primitive = asJsonPrimitive
     return when {
         primitive.isBoolean -> primitive.asBoolean

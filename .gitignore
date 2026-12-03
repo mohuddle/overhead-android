@@ -1,5 +1,12 @@
 .gradle/
+.gradle-home/
+.m2-local/
 build/
 local.properties
 *.iml
 .idea/
+build-log.txt
+init.sandbox.gradle
+init.sandbox.gradle.kts
+DnsTest.java
+DnsTest.class

@@ -86,7 +86,7 @@ class PresentTest {
         val state = present(
             input(
                 place = fayetteville,
-                aircraft = listOf(aircraft(miles = 0.4, ring = 5)),
+                aircraft = listOf(aircraft(hex = "a5d28c", miles = 0.4, ring = 5)),
                 rings = listOf(5, 10),
             ),
         )

@@ -3,12 +3,13 @@ package io.github.mohuddle.overhead.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -66,83 +67,94 @@ fun OverheadScreen(
             )
         },
     ) { padding ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(padding),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = state.statusLine,
-                color = if (state.statusAccent) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            OutlinedTextField(
-                value = draft,
-                onValueChange = onDraft,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(state.placeholder) },
-                singleLine = true,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onSet) { Text("Set") }
-                OutlinedButton(onClick = onDevice) { Text("Device") }
-            }
-            state.placeError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            state.deviceError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            state.placeLine?.let {
-                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                state.rings.forEach { chip ->
-                    FilterChip(
-                        selected = chip.selected,
-                        onClick = { onRing(chip.ring) },
-                        label = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(chip.label)
-                                Text(
-                                    " ${chip.count}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            }
+            item(key = "controls") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = state.statusLine,
+                        color = if (state.statusAccent) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.secondary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
-                        ),
+                        style = MaterialTheme.typography.bodyLarge,
                     )
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = onDraft,
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text(state.placeholder) },
+                        singleLine = true,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onSet) { Text("Set") }
+                        OutlinedButton(onClick = onDevice) { Text("Device") }
+                    }
+                    state.placeError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    state.deviceError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    state.placeLine?.let {
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.rings.forEach { chip ->
+                            FilterChip(
+                                selected = chip.selected,
+                                onClick = { onRing(chip.ring) },
+                                label = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(chip.label)
+                                        Text(
+                                            " ${chip.count}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    }
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
+                                ),
+                            )
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(onClick = onWatch) { Text(state.watchLabel) }
+                        if (state.notifyOn) {
+                            Button(
+                                onClick = onNotify,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.secondary,
+                                    contentColor = MaterialTheme.colorScheme.onSecondary,
+                                ),
+                            ) { Text(state.notifyLabel) }
+                        } else {
+                            OutlinedButton(onClick = onNotify) { Text(state.notifyLabel) }
+                        }
+                        if (state.clearVisible) TextButton(onClick = onClear) { Text("Clear") }
+                    }
+                    state.notifyError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    state.emptyCopy?.let {
+                        Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(onClick = onWatch) { Text(state.watchLabel) }
-                if (state.notifyOn) {
-                    Button(
-                        onClick = onNotify,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.secondary,
-                            contentColor = MaterialTheme.colorScheme.onSecondary,
-                        ),
-                    ) { Text(state.notifyLabel) }
-                } else {
-                    OutlinedButton(onClick = onNotify) { Text(state.notifyLabel) }
-                }
-                if (state.clearVisible) TextButton(onClick = onClear) { Text("Clear") }
-            }
-            state.notifyError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            state.emptyCopy?.let {
-                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            state.rows.forEach { row ->
+            items(
+                items = state.rows,
+                key = { row -> row.url },
+                contentType = { "plane" },
+            ) { row ->
                 TextButton(onClick = { onRow(row.url) }, modifier = Modifier.fillMaxWidth()) {
                     Text(
                         row.line,
@@ -155,8 +167,14 @@ fun OverheadScreen(
                     )
                 }
             }
-            state.caption?.let {
-                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            state.caption?.let { caption ->
+                item(key = "caption") {
+                    Text(
+                        caption,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         }
     }

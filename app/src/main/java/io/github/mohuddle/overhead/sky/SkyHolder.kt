@@ -9,6 +9,8 @@ object SkyHolder {
     val sky: StateFlow<SkyState> = state.asStateFlow()
 
     fun publish(sky: SkyState) {
+        // Skip identical snapshots so Compose/collectors do not recompose on a no-op poll.
+        if (state.value == sky) return
         state.value = sky
     }
 }

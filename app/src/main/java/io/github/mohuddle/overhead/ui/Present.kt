@@ -3,7 +3,7 @@ package io.github.mohuddle.overhead.ui
 import io.github.mohuddle.overhead.domain.Aircraft
 import io.github.mohuddle.overhead.domain.Place
 import io.github.mohuddle.overhead.domain.aircraftLine
-import io.github.mohuddle.overhead.domain.globeUrl
+import io.github.mohuddle.overhead.domain.globeUrlOrNull
 import io.github.mohuddle.overhead.domain.nearestLine
 
 data class RingChip(val ring: Int, val label: String, val count: Int, val selected: Boolean)
@@ -56,8 +56,9 @@ fun present(input: PresentInput): ScreenState {
         nearestLine(hasPlace, nearest)
     }
     val rows = if (hasPlace) {
-        input.aircraft.map { plane ->
-            PlaneRow(aircraftLine(plane), plane.miles <= 1.0, globeUrl(plane.hex))
+        input.aircraft.mapNotNull { plane ->
+            val url = globeUrlOrNull(plane.hex) ?: return@mapNotNull null
+            PlaneRow(aircraftLine(plane), plane.miles <= 1.0, url)
         }
     } else {
         emptyList()

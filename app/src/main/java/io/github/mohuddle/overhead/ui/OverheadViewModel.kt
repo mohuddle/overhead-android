@@ -209,8 +209,11 @@ private fun idleScreen(): ScreenState = present(
     ),
 )
 
+private val timeFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+
 private fun timeLabel(epochMs: Long): String? {
     if (epochMs == 0L) return null
     val local = Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalTime()
-    return DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(local)
+    return timeFormatter.format(local)
 }

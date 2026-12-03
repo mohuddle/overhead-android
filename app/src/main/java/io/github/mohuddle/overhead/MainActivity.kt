@@ -96,6 +96,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openRow(url: String) {
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        val uri = Uri.parse(url)
+        if (uri.scheme != "https" || uri.host != "globe.adsbexchange.com") return
+        startActivity(Intent(Intent.ACTION_VIEW, uri))
     }
 }
