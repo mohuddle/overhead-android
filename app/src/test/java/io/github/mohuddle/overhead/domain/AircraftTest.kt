@@ -87,6 +87,22 @@ class AircraftTest {
         assertFalse(capped.any { it.miles == 4.1 })
     }
 
+    @Test fun filterDeduplicatesHexPreferringFreshest() {
+        val older = sample(hex = "a5d28c", miles = 1.0, seen = 15.0)
+        val fresher = sample(hex = "A5D28C", miles = 2.0, seen = 2.0)
+        val other = sample(hex = "bc1234", miles = 3.0, seen = 5.0)
+        val listed = filterListed(listOf(older, fresher, other))
+        assertEquals(2, listed.size)
+        assertEquals(listOf("A5D28C", "bc1234"), listed.map { it.hex })
+        assertEquals(2.0, listed.first().seen ?: -1.0, 0.0)
+    }
+
+    @Test fun missingAirborneAltitudeIsOmittedFromLine() {
+        val plane = sample(hex = "a5d28c", miles = 0.8, ground = false).copy(altFt = null)
+        assertFalse(aircraftLine(plane).contains("ground"))
+        assertEquals("0.8 mi N  N1", aircraftLine(plane))
+    }
+
     @Test fun countsAreCumulative() {
         assertEquals(
             mapOf("1" to 1, "5" to 1, "10" to 1),

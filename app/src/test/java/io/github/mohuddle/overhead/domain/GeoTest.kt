@@ -37,6 +37,13 @@ class GeoTest {
         assertEquals("12 mi", formatMiles(12.4))
     }
 
+    @Test fun formatAltDistinguishesGroundFromMissing() {
+        assertEquals("ground", formatAlt(null, ground = true))
+        assertEquals("ground", formatAlt(500, ground = true))
+        assertEquals("", formatAlt(null, ground = false))
+        assertEquals("4,200 ft", formatAlt(4200, ground = false))
+    }
+
     @Test fun compassPoints() {
         assertEquals("N", compassPoint(0.0))
         assertEquals("N", compassPoint(22.4))

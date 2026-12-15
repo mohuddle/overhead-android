@@ -70,7 +70,8 @@ fun formatMiles(miles: Double): String {
 }
 
 fun formatAlt(altFt: Int?, ground: Boolean): String {
-    if (ground || altFt == null) return "ground"
+    if (ground) return "ground"
+    if (altFt == null) return ""
     return String.format(Locale.US, "%,d ft", altFt)
 }
 

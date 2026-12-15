@@ -68,5 +68,28 @@ class OverheadStoreTest {
         assertEquals(false, cleared.notify)
     }
 
+    @Test fun movingPlaceClearsAlertedWhileSameCoordsKeepIt() = runBlocking {
+        val store = OverheadStore.create(tempFile())
+        val first = Place(36.0, -94.1, "manual", "Fayetteville", null)
+        store.setPlace(first)
+        store.setAlerted(mapOf("a5d28c" to listOf(1, 5)))
+        store.setPlace(first.copy(label = "Fayetteville, AR"))
+        assertEquals(mapOf("a5d28c" to listOf(1, 5)), store.config.first().alerted)
+        store.setPlace(Place(34.0195, -118.4912, "manual", "Santa Monica", null))
+        assertEquals(emptyMap<String, List<Int>>(), store.config.first().alerted)
+    }
+
+    @Test fun corruptDataStoreFileRecoversToDefaults() = runBlocking {
+        val file = tempFile()
+        file.writeBytes(byteArrayOf(0x00, 0xFF.toByte(), 0x13, 0x37, 0x7F))
+        val store = OverheadStore.create(file)
+        val config = store.config.first()
+        assertNull(config.place)
+        assertEquals(listOf(1, 5, 10), config.rings)
+        assertEquals(true, config.notify)
+        assertEquals(false, config.watch)
+        assertEquals(emptyMap<String, List<Int>>(), config.alerted)
+    }
+
     private fun tempFile(): File = File.createTempFile("overhead-store", ".preferences_pb")
 }
