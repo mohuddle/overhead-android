@@ -2,17 +2,39 @@ package io.github.mohuddle.overhead.sky
 
 import io.github.mohuddle.overhead.domain.AlertEvent
 import io.github.mohuddle.overhead.domain.FeedChoice
+import io.github.mohuddle.overhead.domain.POLL_INTERVAL_MS
 import io.github.mohuddle.overhead.domain.Place
 import io.github.mohuddle.overhead.domain.alertable
 import io.github.mohuddle.overhead.domain.newAlerts
 import io.github.mohuddle.overhead.domain.selectToast
+
+private const val MAX_BACKOFF_SHIFT = 3
+private const val MIN_RETRY_AFTER_SEC = 5L
+private const val MAX_RETRY_AFTER_SEC = 600L
 
 data class PollResult(
     val sky: SkyState,
     val alerted: Map<String, List<Int>>,
     val toast: AlertEvent?,
     val fetched: Boolean,
+    val succeeded: Boolean = true,
+    val retryAfterSeconds: Long? = null,
 )
+
+fun nextPollDelayMs(
+    consecutiveFailures: Int,
+    retryAfterSeconds: Long? = null,
+    baseIntervalMs: Long = POLL_INTERVAL_MS,
+): Long {
+    val backoffMs = if (consecutiveFailures <= 0) {
+        baseIntervalMs
+    } else {
+        val shift = minOf(consecutiveFailures, MAX_BACKOFF_SHIFT)
+        baseIntervalMs shl shift
+    }
+    val retryMs = retryAfterSeconds?.coerceIn(MIN_RETRY_AFTER_SEC, MAX_RETRY_AFTER_SEC)?.times(1_000L)
+    return if (retryMs != null) maxOf(backoffMs, retryMs) else backoffMs
+}
 
 fun poll(
     place: Place?,
@@ -25,7 +47,7 @@ fun poll(
     fetch: (Place, List<Int>) -> FeedChoice,
 ): PollResult {
     if (place == null) {
-        return PollResult(sky, alerted, toast = null, fetched = false)
+        return PollResult(sky, alerted, toast = null, fetched = false, succeeded = true)
     }
     val choice = fetch(place, rings)
     if (!choice.replace) {
@@ -34,6 +56,8 @@ fun poll(
             alerted = alerted,
             toast = null,
             fetched = true,
+            succeeded = false,
+            retryAfterSeconds = choice.retryAfterSeconds,
         )
     }
     val next = sky.copy(
@@ -50,5 +74,6 @@ fun poll(
         alerted = memory,
         toast = selectToast(events, notify, secondsSinceLast),
         fetched = true,
+        succeeded = true,
     )
 }

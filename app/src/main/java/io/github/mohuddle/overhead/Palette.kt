@@ -5,6 +5,7 @@ object Palette {
     const val Graphite = 0xFF1D2029
     const val Slate = 0xFF2C303C
     const val Concrete = 0xFF8D919B
+    const val ConcreteBright = 0xFFA4A9B4
     const val ConcreteDeep = 0xFF5E6470
     const val Limestone = 0xFFF4F2ED
     const val Travertine = 0xFFE6E1D7

@@ -8,6 +8,7 @@ import android.os.CancellationSignal
 import android.os.Looper
 import androidx.annotation.RequiresApi
 import androidx.core.location.LocationListenerCompat
+import androidx.core.location.LocationManagerCompat
 import io.github.mohuddle.overhead.data.OverheadConfig
 import io.github.mohuddle.overhead.domain.Place
 import java.util.Locale
@@ -18,8 +19,16 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 const val DEVICE_DENIED = "Location permission is off. A ZIP or city works too."
+const val DEVICE_SERVICES_OFF = "Location services are off. Turn on Location or enter a ZIP or city."
 const val DEVICE_TIMEOUT = "Couldn't read a device location."
 private const val FIX_TIMEOUT_MS = 10_000L
+
+sealed class DeviceFixResult {
+    data class Success(val location: Location) : DeviceFixResult()
+    data object PermissionDenied : DeviceFixResult()
+    data object ServicesDisabled : DeviceFixResult()
+    data object Timeout : DeviceFixResult()
+}
 
 fun devicePlace(lat: Double, lon: Double, accuracyM: Double?): Place {
     val label = String.format(Locale.US, "%.4f, %.4f", lat, lon)
@@ -47,12 +56,18 @@ fun candidateProviders(sdkInt: Int, available: Collection<String>): List<String>
 }
 
 @SuppressLint("MissingPermission")
-suspend fun readDeviceFix(manager: LocationManager, timeoutMs: Long = FIX_TIMEOUT_MS): Location? {
+suspend fun readDeviceFixResult(manager: LocationManager, timeoutMs: Long = FIX_TIMEOUT_MS): DeviceFixResult {
+    if (!runCatching { LocationManagerCompat.isLocationEnabled(manager) }.getOrDefault(true)) {
+        return DeviceFixResult.ServicesDisabled
+    }
     val providers = candidateProviders(Build.VERSION.SDK_INT, manager.allProviders)
-    if (providers.isEmpty()) return null
+    if (providers.isEmpty()) return DeviceFixResult.ServicesDisabled
+    val enabled = providers.filter { provider ->
+        runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)
+    }
+    if (enabled.isEmpty()) return DeviceFixResult.ServicesDisabled
     var lastSecurityError: SecurityException? = null
-    for (provider in providers) {
-        if (!runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)) continue
+    for (provider in enabled) {
         try {
             val location = withTimeoutOrNull(timeoutMs) {
                 if (Build.VERSION.SDK_INT >= 30) {
@@ -61,7 +76,7 @@ suspend fun readDeviceFix(manager: LocationManager, timeoutMs: Long = FIX_TIMEOU
                     readOneShot(manager, provider)
                 }
             }
-            if (location != null) return location
+            if (location != null) return DeviceFixResult.Success(location)
         } catch (error: CancellationException) {
             throw error
         } catch (error: SecurityException) {
@@ -70,8 +85,17 @@ suspend fun readDeviceFix(manager: LocationManager, timeoutMs: Long = FIX_TIMEOU
             // Try the next available provider.
         }
     }
-    lastSecurityError?.let { throw it }
-    return null
+    if (lastSecurityError != null) return DeviceFixResult.PermissionDenied
+    return DeviceFixResult.Timeout
+}
+
+@SuppressLint("MissingPermission")
+suspend fun readDeviceFix(manager: LocationManager, timeoutMs: Long = FIX_TIMEOUT_MS): Location? {
+    return when (val result = readDeviceFixResult(manager, timeoutMs)) {
+        is DeviceFixResult.Success -> result.location
+        DeviceFixResult.PermissionDenied -> throw SecurityException("Location permission denied")
+        DeviceFixResult.ServicesDisabled, DeviceFixResult.Timeout -> null
+    }
 }
 
 @RequiresApi(Build.VERSION_CODES.R)

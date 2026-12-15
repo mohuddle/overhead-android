@@ -3,6 +3,9 @@
 .m2-local/
 build/
 local.properties
+keystore.properties
+*.jks
+*.keystore
 *.iml
 .idea/
 build-log.txt

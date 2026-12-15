@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -20,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,7 +36,13 @@ class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        model.setNotifyDenied(!granted)
+        val permanentlyDenied = !granted &&
+            Build.VERSION.SDK_INT >= 33 &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            )
+        model.setNotifyDenied(!granted, permanentlyDenied = permanentlyDenied)
     }
 
     private val locationPermission = registerForActivityResult(
@@ -42,7 +50,19 @@ class MainActivity : ComponentActivity() {
     ) { grants ->
         val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted) model.readDevice() else model.denyDevice()
+        if (granted) {
+            model.readDevice()
+        } else {
+            val permanentlyDenied =
+                !ActivityCompat.shouldShowRequestPermissionRationale(
+                    this,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                ) && !ActivityCompat.shouldShowRequestPermissionRationale(
+                    this,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                )
+            model.denyDevice(permanentlyDenied = permanentlyDenied)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,9 +92,14 @@ class MainActivity : ComponentActivity() {
                     onDevice = ::askDevice,
                     onWatch = { model.toggleWatch(::askNotifications) },
                     onNotify = { model.toggleNotify(::askNotifications) },
-                    onClear = { model.clear() },
+                    onClear = {
+                        draft = ""
+                        model.clear()
+                    },
                     onRing = model::ring,
                     onRow = ::openRow,
+                    onRefresh = model::refresh,
+                    onOpenSettings = ::openAppSettings,
                 )
             }
         }
@@ -86,12 +111,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshNotificationPermission() {
-        model.setNotifyDenied(
-            notificationsDenied(
-                Build.VERSION.SDK_INT,
-                granted(Manifest.permission.POST_NOTIFICATIONS),
-            ),
+        val denied = notificationsDenied(
+            Build.VERSION.SDK_INT,
+            granted(Manifest.permission.POST_NOTIFICATIONS),
         )
+        model.setNotifyDenied(denied, permanentlyDenied = if (!denied) false else null)
     }
 
     private fun askDevice() {
@@ -120,6 +144,18 @@ class MainActivity : ComponentActivity() {
         )
         model.setNotifyDenied(denied)
         if (denied) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun openAppSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null),
+        )
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Couldn't open app settings.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun openRow(url: String) {

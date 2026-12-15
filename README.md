@@ -138,7 +138,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 `minSdk` is 29 (Android 10). `compileSdk` and `targetSdk` are 36. Version 0.2.0, version code 2. Unit tests cover the distance, place, feed, alert, screen, and poll rules. They do not call the live feeds or Nominatim.
 
-The debug APK is signed with the local debug key. There is no release signing config in Gradle.
+The debug APK is signed with the local debug key. For a non-debuggable release sideload APK, provide a local untracked `keystore.properties` file (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) or the `OVERHEAD_KEYSTORE_FILE`, `OVERHEAD_KEYSTORE_PASSWORD`, `OVERHEAD_KEY_ALIAS`, and `OVERHEAD_KEY_PASSWORD` environment variables, then run:
+
+```bash
+./gradlew :app:assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
 
 ## Technical specs
 

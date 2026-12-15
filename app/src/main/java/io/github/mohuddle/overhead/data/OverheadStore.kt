@@ -51,12 +51,47 @@ class OverheadStore internal constructor(
         }
     }
 
+    suspend fun toggleRing(ring: Int): List<Int> {
+        var updated = listOf(1, 5, 10)
+        preferences.edit { prefs ->
+            val current = decodeRings(prefs[RINGS])
+            val toggled = if (ring in current) current.filter { it != ring } else current + ring
+            updated = normalizeRings(toggled)
+            prefs[RINGS] = updated.joinToString(",")
+        }
+        return updated
+    }
+
     suspend fun setNotify(on: Boolean) {
         preferences.edit { prefs -> prefs[NOTIFY] = on }
     }
 
+    suspend fun toggleNotify(): Boolean {
+        var updated = true
+        preferences.edit { prefs ->
+            updated = !(prefs[NOTIFY] ?: true)
+            prefs[NOTIFY] = updated
+        }
+        return updated
+    }
+
     suspend fun setWatch(on: Boolean) {
         preferences.edit { prefs -> prefs[WATCH] = on }
+    }
+
+    suspend fun toggleWatch(): Boolean {
+        var updated = false
+        preferences.edit { prefs ->
+            val current = prefs[WATCH] ?: false
+            val hasPlace = prefs[LAT] != null && prefs[LON] != null
+            if (!current && !hasPlace) {
+                updated = false
+            } else {
+                updated = !current
+                prefs[WATCH] = updated
+            }
+        }
+        return updated
     }
 
     suspend fun setAlerted(alerted: Map<String, List<Int>>) {
