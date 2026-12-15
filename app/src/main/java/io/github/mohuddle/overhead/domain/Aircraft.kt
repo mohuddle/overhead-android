@@ -94,13 +94,30 @@ fun normalizeOpensky(
 }
 
 fun filterListed(aircraft: List<Aircraft>): List<Aircraft> {
-    return aircraft
-        .filter { item ->
-            val seen = item.seen
-            (seen == null || seen <= SEEN_MAX_SECONDS) && item.miles <= LIST_RADIUS_MI
+    val byHex = linkedMapOf<String, Aircraft>()
+    for (item in aircraft) {
+        val seen = item.seen
+        if ((seen != null && seen > SEEN_MAX_SECONDS) || item.miles > LIST_RADIUS_MI) continue
+        val key = item.hex.trim().lowercase()
+        val existing = byHex[key]
+        if (existing == null || isPreferredDuplicate(item, existing)) {
+            byHex[key] = item
         }
+    }
+    return byHex.values
         .sortedBy { it.miles }
         .take(MAX_AIRCRAFT)
+}
+
+private fun isPreferredDuplicate(candidate: Aircraft, existing: Aircraft): Boolean {
+    val candidateSeen = candidate.seen
+    val existingSeen = existing.seen
+    return when {
+        candidateSeen != null && existingSeen == null -> true
+        candidateSeen == null && existingSeen != null -> false
+        candidateSeen != null && existingSeen != null && candidateSeen != existingSeen -> candidateSeen < existingSeen
+        else -> candidate.miles < existing.miles
+    }
 }
 
 fun summarizeCounts(aircraft: List<Aircraft>): Map<String, Int> {

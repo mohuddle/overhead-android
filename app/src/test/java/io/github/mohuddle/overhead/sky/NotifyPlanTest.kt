@@ -1,6 +1,7 @@
 package io.github.mohuddle.overhead.sky
 
 import io.github.mohuddle.overhead.data.OverheadConfig
+import io.github.mohuddle.overhead.domain.Aircraft
 import io.github.mohuddle.overhead.domain.AlertEvent
 import io.github.mohuddle.overhead.domain.Place
 import org.junit.Assert.assertEquals
@@ -73,6 +74,28 @@ class NotifyPlanTest {
         assertEquals(config.rings, next.rings)
         assertTrue(next.notify)
         assertEquals(config.alerted, next.alerted)
+    }
+
+    @Test fun bootDataSyncBlockedOnAndroid15Plus() {
+        assertTrue(canStartDataSyncFromBoot(34))
+        assertFalse(canStartDataSyncFromBoot(35))
+        assertFalse(canStartDataSyncFromBoot(36))
+    }
+
+    @Test fun watchSummaryReflectsLiveSkyState() {
+        val place = Place(36.0626, -94.1574, "manual", "Fayetteville", null)
+        assertEquals("Fayetteville · No aircraft in range", watchSummary(place, emptyList(), ""))
+        assertEquals("ADS-B feeds failed", watchSummary(place, emptyList(), "ADS-B feeds failed"))
+        val one = Aircraft(
+            hex = "a5d28c", callsign = "UAL2373", registration = "", type = "B39M", desc = "",
+            lat = 36.07, lon = -94.16, altFt = 4200, ground = false, gsKt = null, track = null,
+            miles = 0.8, bearing = 45.0, ring = 1, seen = 1.0,
+        )
+        assertEquals("Fayetteville · UAL2373 · 0.8 mi NE", watchSummary(place, listOf(one), ""))
+        assertEquals(
+            "Fayetteville · 2 in range · UAL2373 · 0.8 mi NE",
+            watchSummary(place, listOf(one, one.copy(hex = "bc1234", miles = 3.2)), ""),
+        )
     }
 
     private fun event(extra: Int) = AlertEvent(

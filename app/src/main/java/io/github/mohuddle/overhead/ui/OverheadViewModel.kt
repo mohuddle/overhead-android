@@ -19,11 +19,13 @@ import io.github.mohuddle.overhead.domain.summarizeCounts
 import io.github.mohuddle.overhead.sky.DEVICE_DENIED
 import io.github.mohuddle.overhead.sky.DEVICE_TIMEOUT
 import io.github.mohuddle.overhead.sky.OverheadService
+import io.github.mohuddle.overhead.sky.REFRESH_WATCH
 import io.github.mohuddle.overhead.sky.SkyHolder
 import io.github.mohuddle.overhead.sky.devicePlace
 import io.github.mohuddle.overhead.sky.emptySky
 import io.github.mohuddle.overhead.sky.httpGet
 import io.github.mohuddle.overhead.sky.readDeviceFix
+import io.github.mohuddle.overhead.sky.skyAfterTimeout
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -73,8 +75,7 @@ class OverheadViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val config = store.config.first()
             if (resumesOnColdStart(config.watch, config.place)) {
-                val context = getApplication<Application>()
-                ContextCompat.startForegroundService(context, Intent(context, OverheadService::class.java))
+                startWatchService(refresh = false)
             }
         }
     }
@@ -107,6 +108,7 @@ class OverheadViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleWatch(ask: () -> Unit) {
         viewModelScope.launch {
             val config = store.config.first()
+            if (!config.watch && config.place == null) return@launch
             val next = !config.watch
             if (next) ask()
             store.setWatch(next)
@@ -149,7 +151,7 @@ class OverheadViewModel(app: Application) : AndroidViewModel(app) {
             deviceError.value = null
             val manager = getApplication<Application>().getSystemService(LocationManager::class.java)
             val fix = try {
-                withContext(Dispatchers.IO) { readDeviceFix(manager) }
+                readDeviceFix(manager)
             } catch (_: SecurityException) {
                 deviceError.value = DEVICE_DENIED
                 return@launch
@@ -172,17 +174,30 @@ class OverheadViewModel(app: Application) : AndroidViewModel(app) {
         val moved = previous == null || previous.lat != place.lat || previous.lon != place.lon
         store.setPlace(place)
         if (moved) SkyHolder.publish(emptySky())
-        syncService()
+        syncService(refresh = moved)
     }
 
-    private suspend fun syncService() {
+    private suspend fun syncService(refresh: Boolean = false) {
         val config = store.config.first()
         val context = getApplication<Application>()
-        val intent = Intent(context, OverheadService::class.java)
         if (shouldRunService(config.watch, config.place)) {
-            ContextCompat.startForegroundService(context, intent)
+            startWatchService(refresh = refresh)
         } else {
-            context.stopService(intent)
+            context.stopService(Intent(context, OverheadService::class.java))
+        }
+    }
+
+    private suspend fun startWatchService(refresh: Boolean) {
+        val context = getApplication<Application>()
+        val intent = Intent(context, OverheadService::class.java).apply {
+            if (refresh) action = REFRESH_WATCH
+        }
+        try {
+            ContextCompat.startForegroundService(context, intent)
+        } catch (_: IllegalStateException) {
+            // ForegroundServiceStartNotAllowedException (API 31+) extends IllegalStateException.
+            store.setWatch(false)
+            SkyHolder.publish(skyAfterTimeout(SkyHolder.sky.value))
         }
     }
 

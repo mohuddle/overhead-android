@@ -22,8 +22,18 @@ class PresentTest {
         assertEquals(emptyList<PlaneRow>(), state.rows)
         assertNull(state.caption)
         assertEquals("Watch", state.watchLabel)
+        assertFalse(state.watchEnabled)
         assertEquals("Turn alerts off", state.notifyLabel)
         assertTrue(state.notifyOn)
+    }
+
+    @Test fun watchFlagWithoutPlaceStaysIdleAndDisabled() {
+        val state = present(input(place = null, watch = true))
+        assertEquals("Idle", state.badge)
+        assertFalse(state.watching)
+        assertEquals("Watch", state.watchLabel)
+        assertFalse(state.watchEnabled)
+        assertFalse(state.statusAccent)
     }
 
     @Test fun watchingShowsTheNearestPlane() {
@@ -45,6 +55,7 @@ class PresentTest {
         assertEquals("Fayetteville · adsb.fi", state.placeLine)
         assertEquals("adsb.fi · 3:04 PM", state.caption)
         assertEquals("Stop", state.watchLabel)
+        assertTrue(state.watchEnabled)
         assertTrue(state.rows.single().insideOneMile)
         assertEquals(globeUrl("a5d28c"), state.rows.single().url)
         assertNull(state.emptyCopy)

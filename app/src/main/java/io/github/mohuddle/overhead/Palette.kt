@@ -18,4 +18,5 @@ object Palette {
     const val SkyInk = 0xFF0E2A5C
     const val SkyMist = 0xFFD6E4FB
     const val Error = 0xFFB42318
+    const val ErrorBright = 0xFFF97066
 }

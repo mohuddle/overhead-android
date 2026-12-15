@@ -1,8 +1,11 @@
 package io.github.mohuddle.overhead.sky
 
 import io.github.mohuddle.overhead.data.OverheadConfig
+import io.github.mohuddle.overhead.domain.Aircraft
 import io.github.mohuddle.overhead.domain.AlertEvent
+import io.github.mohuddle.overhead.domain.Place
 import io.github.mohuddle.overhead.domain.globeUrlOrNull
+import io.github.mohuddle.overhead.domain.nearestLine
 
 data class ChannelSpec(
     val id: String,
@@ -32,6 +35,20 @@ fun alertOpen(event: AlertEvent): AlertOpen {
 const val WATCH_TITLE = "Overhead is watching"
 const val WATCH_TIMEOUT = "Watch stopped. Android limits how long this can run in the background."
 const val STOP_WATCH = "io.github.mohuddle.overhead.action.STOP_WATCH"
+const val REFRESH_WATCH = "io.github.mohuddle.overhead.action.REFRESH_WATCH"
+const val BOOT_RESUME_TITLE = "Overhead paused after reboot"
+const val BOOT_RESUME_BODY = "Tap to open Overhead and resume watching."
+
+fun canStartDataSyncFromBoot(sdkInt: Int): Boolean = sdkInt < 35
+
+fun watchSummary(place: Place?, aircraft: List<Aircraft>, error: String): String {
+    if (error.isNotBlank()) return error
+    if (place == null) return "Set a location to watch the sky"
+    if (aircraft.isEmpty()) return "${place.label} · No aircraft in range"
+    val nearest = nearestLine(true, aircraft.first())
+    if (aircraft.size == 1) return "${place.label} · $nearest"
+    return "${place.label} · ${aircraft.size} in range · $nearest"
+}
 
 fun shouldPersistAlerted(toast: AlertEvent?, notificationsAllowed: Boolean): Boolean {
     return toast == null || notificationsAllowed

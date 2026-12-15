@@ -30,4 +30,19 @@ class DeviceTest {
         assertEquals("Location permission is off. A ZIP or city works too.", DEVICE_DENIED)
         assertEquals("Couldn't read a device location.", DEVICE_TIMEOUT)
     }
+
+    @Test fun candidateProvidersRespectSdkAndAvailability() {
+        assertEquals(
+            listOf("fused", "gps", "network"),
+            candidateProviders(31, listOf("passive", "network", "gps", "fused")),
+        )
+        assertEquals(
+            listOf("gps", "network"),
+            candidateProviders(29, listOf("fused", "network", "gps")),
+        )
+        assertEquals(
+            listOf("network"),
+            candidateProviders(35, listOf("network")),
+        )
+    }
 }

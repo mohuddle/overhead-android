@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
@@ -28,12 +29,13 @@ import io.github.mohuddle.overhead.domain.titleFor
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val WATCH_NOTIFICATION_ID = 1
 private const val ALERT_NOTIFICATION_ID = 2
@@ -43,7 +45,9 @@ private enum class Tick { Continue, Retry, Stop }
 class OverheadService : LifecycleService() {
     private val loopStarted = AtomicBoolean(false)
     private val timingOut = AtomicBoolean(false)
-    private var lastToastAt = 0L
+    private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
+    private var pollJob: Job? = null
+    private var lastToastElapsedMs = 0L
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         endBecauseTimedOut()
@@ -67,29 +71,42 @@ class OverheadService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         if (intent?.action == STOP_WATCH) {
-            lifecycleScope.launch {
-                val store = (application as OverheadApp).store
-                store.setWatch(afterWatchDismissed(store.config.first()).watch)
-                stopSelf()
+            pollJob?.cancel()
+            val app = application as OverheadApp
+            app.appScope.launch {
+                try {
+                    app.store.setWatch(afterWatchDismissed(app.store.config.first()).watch)
+                } catch (_: Exception) {
+                    // Best-effort persistence on stop.
+                }
             }
+            stopSelf()
             return START_NOT_STICKY
         }
         if (loopStarted.compareAndSet(false, true)) {
-            lifecycleScope.launch(Dispatchers.IO) { loop() }
+            pollJob = lifecycleScope.launch(Dispatchers.IO) { loop() }
+        } else {
+            wakeSignal.trySend(Unit)
         }
         return START_STICKY
     }
 
+    override fun onDestroy() {
+        wakeSignal.close()
+        super.onDestroy()
+    }
+
     private fun endBecauseTimedOut() {
         if (!timingOut.compareAndSet(false, true)) return
+        pollJob?.cancel()
         SkyHolder.publish(skyAfterTimeout(SkyHolder.sky.value))
-        try {
-            runBlocking(Dispatchers.IO) {
-                val store = (application as OverheadApp).store
-                store.setWatch(afterWatchDismissed(store.config.first()).watch)
+        val app = application as OverheadApp
+        app.appScope.launch {
+            try {
+                app.store.setWatch(afterWatchDismissed(app.store.config.first()).watch)
+            } catch (_: Exception) {
+                // The notice still stops. A later launch reads whatever was saved.
             }
-        } catch (_: Exception) {
-            // The notice still stops. A later launch reads whatever was saved.
         }
         stopSelf()
     }
@@ -105,7 +122,7 @@ class OverheadService : LifecycleService() {
             when (step) {
                 Tick.Stop -> break
                 Tick.Retry -> Unit
-                Tick.Continue -> delay(POLL_INTERVAL_MS)
+                Tick.Continue -> withTimeoutOrNull(POLL_INTERVAL_MS) { wakeSignal.receive() }
             }
         }
         stopSelf()
@@ -118,7 +135,8 @@ class OverheadService : LifecycleService() {
         val place = config.place
         if (!shouldRunService(config.watch, place) || place == null) return Tick.Stop
         val now = System.currentTimeMillis()
-        val since = if (lastToastAt == 0L) 8.0 else (now - lastToastAt) / 1000.0
+        val elapsed = SystemClock.elapsedRealtime()
+        val since = if (lastToastElapsedMs == 0L) 8.0 else (elapsed - lastToastElapsedMs) / 1000.0
         val result = poll(
             place = place,
             rings = config.rings,
@@ -136,10 +154,13 @@ class OverheadService : LifecycleService() {
         }
         SkyHolder.publish(result.sky)
         val allowed = notificationsAllowed()
+        if (allowed) {
+            updateWatchNotification(watchSummary(place, result.sky.aircraft, result.sky.error))
+        }
         val toast = result.toast
         if (toast != null && allowed) {
             postToast(toast)
-            lastToastAt = now
+            lastToastElapsedMs = elapsed
         }
         if (shouldPersistAlerted(toast, allowed) && result.alerted != latest.alerted) {
             store.setAlerted(result.alerted)
@@ -167,28 +188,44 @@ class OverheadService : LifecycleService() {
         }
     }
 
-    private fun watchNotification(): Notification {
+    private fun watchNotification(summary: String? = null): Notification {
+        val openApp = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
         return NotificationCompat.Builder(this, "overhead-watch")
             .setSmallIcon(R.drawable.ic_stat_plane)
             .setColor(Palette.Sky.toInt())
             .setContentTitle(WATCH_TITLE)
-            .setContentIntent(activityIntent(Intent(this, MainActivity::class.java), 0))
+            .apply { if (!summary.isNullOrBlank()) setContentText(summary) }
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(activityIntent(openApp, 0))
             .setDeleteIntent(dismissIntent())
+            .addAction(0, "Stop", dismissIntent())
             .setSilent(true)
             .build()
+    }
+
+    private fun updateWatchNotification(summary: String) {
+        getSystemService(NotificationManager::class.java)
+            ?.notify(WATCH_NOTIFICATION_ID, watchNotification(summary))
     }
 
     private fun postToast(event: AlertEvent) {
         val open = when (val target = alertOpen(event)) {
             is AlertOpen.Globe -> Intent(Intent.ACTION_VIEW, Uri.parse(target.url))
-            AlertOpen.App -> Intent(this, MainActivity::class.java)
+            AlertOpen.App -> Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
         }
+        val body = bodyFor(event)
         val notification = NotificationCompat.Builder(this, "overhead-${event.ring}")
             .setSmallIcon(R.drawable.ic_stat_plane)
             .setColor(Palette.Sky.toInt())
             .setContentTitle(titleFor(event))
-            .setContentText(bodyFor(event))
-            .setContentIntent(activityIntent(open, event.hex.hashCode()))
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(activityIntent(open, ALERT_NOTIFICATION_ID))
             .setAutoCancel(true)
             .build()
         getSystemService(NotificationManager::class.java).notify(ALERT_NOTIFICATION_ID, notification)

@@ -1,14 +1,21 @@
 package io.github.mohuddle.overhead
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,16 +46,22 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         model = ViewModelProvider(this)[OverheadViewModel::class.java]
-        model.setNotifyDenied(
-            notificationsDenied(
-                Build.VERSION.SDK_INT,
-                granted(Manifest.permission.POST_NOTIFICATIONS),
-            ),
-        )
+        refreshNotificationPermission()
         setContent {
-            OverheadTheme {
+            val darkTheme = isSystemInDarkTheme()
+            DisposableEffect(darkTheme) {
+                val barStyle = if (darkTheme) {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+                onDispose {}
+            }
+            OverheadTheme(darkTheme = darkTheme) {
                 var draft by rememberSaveable { mutableStateOf("") }
                 val state by model.screen.collectAsStateWithLifecycle()
                 OverheadScreen(
@@ -65,6 +78,20 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshNotificationPermission()
+    }
+
+    private fun refreshNotificationPermission() {
+        model.setNotifyDenied(
+            notificationsDenied(
+                Build.VERSION.SDK_INT,
+                granted(Manifest.permission.POST_NOTIFICATIONS),
+            ),
+        )
     }
 
     private fun askDevice() {
@@ -98,6 +125,14 @@ class MainActivity : ComponentActivity() {
     private fun openRow(url: String) {
         val uri = Uri.parse(url)
         if (uri.scheme != "https" || uri.host != "globe.adsbexchange.com") return
-        startActivity(Intent(Intent.ACTION_VIEW, uri))
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(
+                this,
+                "No browser available to open ADS-B Exchange.",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
     }
 }

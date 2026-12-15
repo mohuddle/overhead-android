@@ -60,5 +60,5 @@ private fun InputStream.readBounded(maxBytes: Int): String {
         if (total > maxBytes) error("response exceeds ${maxBytes} bytes")
         out.write(buffer, 0, read)
     }
-    return out.toString(Charsets.UTF_8)
+    return out.toString(Charsets.UTF_8.name())
 }

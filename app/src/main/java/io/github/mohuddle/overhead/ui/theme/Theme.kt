@@ -42,7 +42,7 @@ private val DarkColors = darkColorScheme(
     surfaceVariant = Slate,
     onSurfaceVariant = Concrete,
     surfaceTint = Color.Transparent,
-    error = Error,
+    error = ErrorBright,
 )
 
 @Composable

@@ -122,7 +122,7 @@ The stored place stays in the app's DataStore. A poll sends that lat/lon and a r
 
 The User-Agent on those requests is `overhead-android/0.2.0 (personal ADS-B watcher; https://github.com/mohuddle/overhead-android)`.
 
-Android backup is left at the platform default, so a device backup can include the preferences file that holds the place.
+Android backup is disabled (`allowBackup="false"`), and Android 12+ `dataExtractionRules` also excludes `overhead.preferences_pb` from cloud backup and device-to-device transfers.
 
 ## Build and install
 

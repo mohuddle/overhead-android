@@ -19,6 +19,7 @@ data class ScreenState(
     val placeLine: String?,
     val rings: List<RingChip>,
     val watchLabel: String,
+    val watchEnabled: Boolean,
     val notifyLabel: String,
     val notifyOn: Boolean,
     val clearVisible: Boolean,
@@ -74,17 +75,19 @@ fun present(input: PresentInput): ScreenState {
     } else {
         "${input.lastSuccessProvider} · ${input.timeLabel}"
     }
+    val watching = input.watch && hasPlace
     return ScreenState(
-        badge = if (input.watch) "Watching" else "Idle",
-        watching = input.watch,
+        badge = if (watching) "Watching" else "Idle",
+        watching = watching,
         statusLine = statusLine,
-        statusAccent = input.watch && input.error.isBlank() && nearest != null,
+        statusAccent = watching && input.error.isBlank() && nearest != null,
         placeholder = PLACEHOLDER,
         placeLine = placeLine,
         rings = listOf(1, 5, 10).map { ring ->
             RingChip(ring, "$ring mi", input.counts[ring.toString()] ?: 0, ring in input.rings)
         },
-        watchLabel = if (input.watch) "Stop" else "Watch",
+        watchLabel = if (watching) "Stop" else "Watch",
+        watchEnabled = hasPlace,
         notifyLabel = if (input.notify) "Turn alerts off" else "Turn alerts on",
         notifyOn = input.notify,
         clearVisible = hasPlace,

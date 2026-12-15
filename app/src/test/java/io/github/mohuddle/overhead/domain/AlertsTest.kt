@@ -65,6 +65,13 @@ class AlertsTest {
         assertEquals("UAL1 (B738) is SW, 4.7 mi away, 3,000 ft.", bodyFor(events[0]))
     }
 
+    @Test fun bodyOmitsMissingAirborneAltitude() {
+        val missingAlt = event().copy(altFt = null, ground = false)
+        val text = bodyFor(missingAlt)
+        assertFalse(text.contains("ground"))
+        assertEquals("UAL1 (C172) is N, 4.0 mi away.", text)
+    }
+
     private fun sample(
         miles: Double = 0.8,
         altFt: Int? = 3000,

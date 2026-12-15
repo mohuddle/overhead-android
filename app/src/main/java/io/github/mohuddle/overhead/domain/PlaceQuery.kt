@@ -40,7 +40,7 @@ fun classifySet(text: String): SetQuery {
         val postal = trimmed.take(5)
         "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&postalcode=$postal&country=us"
     } else {
-        val q = URLEncoder.encode(trimmed, Charsets.UTF_8)
+        val q = URLEncoder.encode(trimmed, Charsets.UTF_8.name())
         "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=$q"
     }
     return SetQuery.Remote(url)
