@@ -34,10 +34,15 @@ fun alertOpen(event: AlertEvent): AlertOpen {
 
 const val WATCH_TITLE = "Overhead is watching"
 const val WATCH_TIMEOUT = "Watch stopped. Android limits how long this can run in the background."
+const val OFFLINE_ERROR = "Offline — waiting for network."
 const val STOP_WATCH = "io.github.mohuddle.overhead.action.STOP_WATCH"
 const val REFRESH_WATCH = "io.github.mohuddle.overhead.action.REFRESH_WATCH"
 const val BOOT_RESUME_TITLE = "Overhead paused after reboot"
 const val BOOT_RESUME_BODY = "Tap to open Overhead and resume watching."
+const val TIMEOUT_RESUME_TITLE = "Overhead watch paused"
+const val TIMEOUT_RESUME_BODY = "Android paused background watching. Tap to open Overhead and resume."
+
+fun alertNotificationId(ring: Int): Int = 100 + ring
 
 fun canStartDataSyncFromBoot(sdkInt: Int): Boolean = sdkInt < 35
 

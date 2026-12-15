@@ -8,6 +8,9 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -27,6 +30,7 @@ import io.github.mohuddle.overhead.domain.shouldKeepPoll
 import io.github.mohuddle.overhead.domain.shouldRunService
 import io.github.mohuddle.overhead.domain.titleFor
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,16 +42,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val WATCH_NOTIFICATION_ID = 1
-private const val ALERT_NOTIFICATION_ID = 2
+private const val TIMEOUT_NOTIFICATION_ID = 4
+private const val OFFLINE_RECHECK_MS = 120_000L
 
-private enum class Tick { Continue, Retry, Stop }
+private sealed class Tick {
+    data class Wait(val delayMs: Long) : Tick()
+    data object Retry : Tick()
+    data object Stop : Tick()
+}
 
 class OverheadService : LifecycleService() {
     private val loopStarted = AtomicBoolean(false)
     private val timingOut = AtomicBoolean(false)
+    private val consecutiveFailures = AtomicInteger(0)
     private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
     private var pollJob: Job? = null
     private var lastToastElapsedMs = 0L
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         endBecauseTimedOut()
@@ -61,6 +72,7 @@ class OverheadService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         createChannels()
+        registerNetworkMonitor()
         startForeground(
             WATCH_NOTIFICATION_ID,
             watchNotification(),
@@ -86,12 +98,14 @@ class OverheadService : LifecycleService() {
         if (loopStarted.compareAndSet(false, true)) {
             pollJob = lifecycleScope.launch(Dispatchers.IO) { loop() }
         } else {
+            consecutiveFailures.set(0)
             wakeSignal.trySend(Unit)
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        unregisterNetworkMonitor()
         wakeSignal.close()
         super.onDestroy()
     }
@@ -100,6 +114,9 @@ class OverheadService : LifecycleService() {
         if (!timingOut.compareAndSet(false, true)) return
         pollJob?.cancel()
         SkyHolder.publish(skyAfterTimeout(SkyHolder.sky.value))
+        if (notificationsAllowed()) {
+            postTimeoutResumeNotification()
+        }
         val app = application as OverheadApp
         app.appScope.launch {
             try {
@@ -117,12 +134,13 @@ class OverheadService : LifecycleService() {
                 tick()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                Tick.Continue
+                val failures = consecutiveFailures.incrementAndGet()
+                Tick.Wait(nextPollDelayMs(failures))
             }
             when (step) {
                 Tick.Stop -> break
                 Tick.Retry -> Unit
-                Tick.Continue -> withTimeoutOrNull(POLL_INTERVAL_MS) { wakeSignal.receive() }
+                is Tick.Wait -> withTimeoutOrNull(step.delayMs) { wakeSignal.receive() }
             }
         }
         stopSelf()
@@ -134,6 +152,14 @@ class OverheadService : LifecycleService() {
         val config = store.config.first()
         val place = config.place
         if (!shouldRunService(config.watch, place) || place == null) return Tick.Stop
+        if (!isNetworkConnected()) {
+            val offlineSky = SkyHolder.sky.value.copy(provider = "", error = OFFLINE_ERROR)
+            SkyHolder.publish(offlineSky)
+            if (notificationsAllowed()) {
+                updateWatchNotification(watchSummary(place, offlineSky.aircraft, offlineSky.error))
+            }
+            return Tick.Wait(OFFLINE_RECHECK_MS)
+        }
         val now = System.currentTimeMillis()
         val elapsed = SystemClock.elapsedRealtime()
         val since = if (lastToastElapsedMs == 0L) 8.0 else (elapsed - lastToastElapsedMs) / 1000.0
@@ -165,7 +191,41 @@ class OverheadService : LifecycleService() {
         if (shouldPersistAlerted(toast, allowed) && result.alerted != latest.alerted) {
             store.setAlerted(result.alerted)
         }
-        return Tick.Continue
+        return if (result.succeeded) {
+            consecutiveFailures.set(0)
+            Tick.Wait(POLL_INTERVAL_MS)
+        } else {
+            val failures = consecutiveFailures.incrementAndGet()
+            Tick.Wait(nextPollDelayMs(failures, result.retryAfterSeconds))
+        }
+    }
+
+    private fun isNetworkConnected(): Boolean {
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return true
+        val active = manager.activeNetwork ?: return false
+        val caps = manager.getNetworkCapabilities(active) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun registerNetworkMonitor() {
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                consecutiveFailures.set(0)
+                wakeSignal.trySend(Unit)
+            }
+        }
+        runCatching {
+            manager.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        }
+    }
+
+    private fun unregisterNetworkMonitor() {
+        val callback = networkCallback ?: return
+        networkCallback = null
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        runCatching { manager.unregisterNetworkCallback(callback) }
     }
 
     private fun notificationsAllowed(): Boolean {
@@ -211,6 +271,24 @@ class OverheadService : LifecycleService() {
             ?.notify(WATCH_NOTIFICATION_ID, watchNotification(summary))
     }
 
+    private fun postTimeoutResumeNotification() {
+        val openApp = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val notification = NotificationCompat.Builder(this, "overhead-watch")
+            .setSmallIcon(R.drawable.ic_stat_plane)
+            .setColor(Palette.Sky.toInt())
+            .setContentTitle(TIMEOUT_RESUME_TITLE)
+            .setContentText(TIMEOUT_RESUME_BODY)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(TIMEOUT_RESUME_BODY))
+            .setContentIntent(activityIntent(openApp, TIMEOUT_NOTIFICATION_ID))
+            .addAction(0, "Resume Watch", activityIntent(openApp, TIMEOUT_NOTIFICATION_ID))
+            .setAutoCancel(true)
+            .setSilent(true)
+            .build()
+        getSystemService(NotificationManager::class.java)?.notify(TIMEOUT_NOTIFICATION_ID, notification)
+    }
+
     private fun postToast(event: AlertEvent) {
         val open = when (val target = alertOpen(event)) {
             is AlertOpen.Globe -> Intent(Intent.ACTION_VIEW, Uri.parse(target.url))
@@ -218,6 +296,7 @@ class OverheadService : LifecycleService() {
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
         }
+        val notificationId = alertNotificationId(event.ring)
         val body = bodyFor(event)
         val notification = NotificationCompat.Builder(this, "overhead-${event.ring}")
             .setSmallIcon(R.drawable.ic_stat_plane)
@@ -225,10 +304,10 @@ class OverheadService : LifecycleService() {
             .setContentTitle(titleFor(event))
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setContentIntent(activityIntent(open, ALERT_NOTIFICATION_ID))
+            .setContentIntent(activityIntent(open, notificationId))
             .setAutoCancel(true)
             .build()
-        getSystemService(NotificationManager::class.java).notify(ALERT_NOTIFICATION_ID, notification)
+        getSystemService(NotificationManager::class.java).notify(notificationId, notification)
     }
 
     private fun activityIntent(intent: Intent, request: Int): PendingIntent {

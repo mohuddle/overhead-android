@@ -40,7 +40,7 @@ private val DarkColors = darkColorScheme(
     surface = Graphite,
     onSurface = Limestone,
     surfaceVariant = Slate,
-    onSurfaceVariant = Concrete,
+    onSurfaceVariant = ConcreteBright,
     surfaceTint = Color.Transparent,
     error = ErrorBright,
 )

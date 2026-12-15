@@ -120,6 +120,38 @@ class PresentTest {
         assertFalse(off.rings.single { it.label == "1 mi" }.selected)
     }
 
+    @Test fun initialFetchShowsCheckingSkyInsteadOfNoAircraft() {
+        val state = present(input(place = fayetteville, watch = true, hasPolled = false))
+        assertEquals("Checking sky...", state.statusLine)
+        assertEquals("Checking sky...", state.emptyCopy)
+    }
+
+    @Test fun planeRowIncludesStructuredFieldsAndSpokenDescription() {
+        val plane = aircraft(callsign = "UAL2373", miles = 0.8, ring = 1, hex = "a5d28c", bearing = 45.0)
+            .copy(gsKt = 288.0)
+        val state = present(input(place = fayetteville, aircraft = listOf(plane), hasPolled = true))
+        val row = state.rows.single()
+        assertEquals("0.8 mi", row.distanceLabel)
+        assertEquals("NE", row.compass)
+        assertEquals("UAL2373", row.callsign)
+        assertEquals("B738 · 288 kt", row.subtitle)
+        assertEquals("3,000 ft", row.altitudeLabel)
+        assertEquals("UAL2373, B738, 0.8 miles northeast, 3,000 feet, 288 knots", row.contentDescription)
+    }
+
+    @Test fun permanentDenialExposesOpenSettingsButtons() {
+        val state = present(
+            input(
+                deviceError = "Location permission is off.",
+                deviceSettingsVisible = true,
+                notifyDenied = true,
+                notifySettingsVisible = true,
+            ),
+        )
+        assertTrue(state.deviceSettingsVisible)
+        assertTrue(state.notifySettingsVisible)
+    }
+
     private val fayetteville = Place(36.0, -94.1, "manual", "Fayetteville", null)
 
     private fun input(
@@ -135,9 +167,15 @@ class PresentTest {
         placeError: String? = null,
         deviceError: String? = null,
         notifyDenied: Boolean = false,
+        deviceSettingsVisible: Boolean = false,
+        notifySettingsVisible: Boolean = false,
+        hasPolled: Boolean = true,
     ) = PresentInput(
         place, rings, notify, watch, aircraft, error, counts,
         lastSuccessProvider, timeLabel, placeError, deviceError, notifyDenied,
+        deviceSettingsVisible = deviceSettingsVisible,
+        notifySettingsVisible = notifySettingsVisible,
+        hasPolled = hasPolled,
     )
 
     private fun aircraft(

@@ -5,10 +5,15 @@ import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class OverheadStoreTest {
+    @Rule @JvmField val tmp = TemporaryFolder()
     @Test fun defaults() = runBlocking {
         val store = OverheadStore.create(tempFile())
         val config = store.config.first()
@@ -91,5 +96,29 @@ class OverheadStoreTest {
         assertEquals(emptyMap<String, List<Int>>(), config.alerted)
     }
 
-    private fun tempFile(): File = File.createTempFile("overhead-store", ".preferences_pb")
+    @Test fun decodeAlertedFiltersJsonNullsAndInvalidEntries() {
+        val decoded = decodeAlerted("""{"aa":null,"bb":[1,null,5,"10","bad"],"":[1],"cc":"not-array"}""")
+        assertEquals(mapOf("bb" to listOf(1, 5, 10)), decoded)
+    }
+
+    @Test fun atomicTogglesUpdateStoreSafely() = runBlocking {
+        val store = OverheadStore.create(tempFile())
+        assertFalse(store.toggleWatch())
+        assertFalse(store.config.first().watch)
+
+        store.setPlace(Place(36.0, -94.1, "manual", "Fayetteville", null))
+        assertTrue(store.toggleWatch())
+        assertTrue(store.config.first().watch)
+        assertFalse(store.toggleWatch())
+
+        assertFalse(store.toggleNotify())
+        assertFalse(store.config.first().notify)
+        assertTrue(store.toggleNotify())
+
+        assertEquals(listOf(5, 10), store.toggleRing(1))
+        assertEquals(listOf(10), store.toggleRing(5))
+        assertEquals(listOf(1, 5, 10), store.toggleRing(10))
+    }
+
+    private fun tempFile(): File = File(tmp.newFolder(), "overhead-store.preferences_pb")
 }

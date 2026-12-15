@@ -1,13 +1,16 @@
 package io.github.mohuddle.overhead.domain
 
-import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
+import io.github.mohuddle.overhead.BuildConfig
 import java.net.URLEncoder
 import java.util.Locale
 
-const val USER_AGENT =
-    "overhead-android/0.2.0 (personal ADS-B watcher; https://github.com/mohuddle/overhead-android)"
+val USER_AGENT: String =
+    "overhead-android/${BuildConfig.VERSION_NAME} (personal ADS-B watcher; https://github.com/mohuddle/overhead-android)"
+
+class GeocodeException(message: String) : IllegalStateException(message)
 
 data class Place(
     val lat: Double,
@@ -25,6 +28,13 @@ sealed class SetQuery {
 
 fun noMatchMessage(query: String): String {
     return "no match for '$query'. Try a ZIP, city, or lat, lon."
+}
+
+fun friendlyGeocodeError(query: String, error: Throwable): String {
+    if (error is GeocodeException) {
+        return error.message?.takeIf { it.isNotBlank() } ?: noMatchMessage(query)
+    }
+    return "Couldn't look up location (${friendlyNetworkError(error)})."
 }
 
 fun classifySet(text: String): SetQuery {
@@ -47,17 +57,23 @@ fun classifySet(text: String): SetQuery {
 }
 
 fun placeFromNominatim(query: String, body: String): Place {
-    val parsed = JsonParser.parseString(body)
-    if (!parsed.isJsonArray) throw IllegalStateException(noMatchMessage(query))
+    val parsed = try {
+        JsonParser.parseString(body)
+    } catch (_: JsonParseException) {
+        throw GeocodeException("geocoder returned an unreadable response")
+    }
+    if (!parsed.isJsonArray) throw GeocodeException(noMatchMessage(query))
     val rows = parsed.asJsonArray
-    if (rows.size() == 0) throw IllegalStateException(noMatchMessage(query))
-    val row = rows[0].asJsonObject
+    if (rows.size() == 0) throw GeocodeException(noMatchMessage(query))
+    val first = rows[0]
+    if (first == null || !first.isJsonObject) throw GeocodeException(noMatchMessage(query))
+    val row = first.asJsonObject
     val lat = row.flexibleDouble("lat")
     val lon = row.flexibleDouble("lon")
     if (lat == null || lon == null || !validCoords(lat, lon)) {
-        throw IllegalStateException("geocoder returned unusable coordinates")
+        throw GeocodeException("geocoder returned unusable coordinates")
     }
-    val display = row.get("display_name")?.takeUnless { it.isJsonNull }?.asString
+    val display = row.get("display_name")?.takeUnless { it.isJsonNull || !it.isJsonPrimitive }?.asString
     val label = display?.trim()?.takeIf { it.isNotEmpty() } ?: query.trim()
     return Place(lat, lon, "manual", label, null)
 }

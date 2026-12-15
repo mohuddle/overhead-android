@@ -115,6 +115,19 @@ class GeoTest {
         assertEquals("no match for 'Nope'. Try a ZIP, city, or lat, lon.", error?.message)
     }
 
+    @Test fun nominatimMalformedAndFriendlyGeocodeError() {
+        val htmlErr = runCatching { placeFromNominatim("Santa Monica", "<html>502</html>") }.exceptionOrNull()
+        assertEquals("geocoder returned an unreadable response", htmlErr?.message)
+        val nullRowErr = runCatching { placeFromNominatim("Santa Monica", "[null]") }.exceptionOrNull()
+        assertEquals("no match for 'Santa Monica'. Try a ZIP, city, or lat, lon.", nullRowErr?.message)
+        val friendly = friendlyGeocodeError(
+            "123 Secret St",
+            java.io.IOException("https://nominatim.openstreetmap.org/search?q=123+Secret+St"),
+        )
+        assertEquals("Couldn't look up location (network error).", friendly)
+        assertFalse(friendly.contains("Secret"))
+    }
+
     @Test fun userAgent() {
         assertEquals(
             "overhead-android/0.2.0 (personal ADS-B watcher; https://github.com/mohuddle/overhead-android)",

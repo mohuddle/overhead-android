@@ -45,6 +45,20 @@ class AlertsTest {
         assertEquals("B", batched[0].callsign)
         assertEquals(2, batched[0].extra)
         assertEquals("3 aircraft within 5 miles", titleFor(batched[0]))
+        assertTrue(bodyFor(batched[0]).endsWith("2 more inside the same ring."))
+    }
+
+    @Test fun coalesceMixedRingsDoesNotClaimSameRing() {
+        val events = listOf(
+            event(hex = "a", callsign = "A", miles = 0.6, ring = 1),
+            event(hex = "b", callsign = "B", miles = 9.0, ring = 10),
+        )
+        val batched = coalesce(events)
+        assertEquals(1, batched.size)
+        assertFalse(batched[0].allSameRing)
+        assertEquals("2 aircraft nearby", titleFor(batched[0]))
+        assertFalse(bodyFor(batched[0]).contains("same ring"))
+        assertTrue(bodyFor(batched[0]).endsWith("1 more nearby."))
     }
 
     @Test fun selectToastHonorsGapAndNotify() {

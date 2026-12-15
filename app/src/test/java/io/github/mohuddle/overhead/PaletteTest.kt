@@ -9,6 +9,7 @@ class PaletteTest {
         assertEquals(0xFF1D2029, Palette.Graphite)
         assertEquals(0xFF2C303C, Palette.Slate)
         assertEquals(0xFF8D919B, Palette.Concrete)
+        assertEquals(0xFFA4A9B4, Palette.ConcreteBright)
         assertEquals(0xFF5E6470, Palette.ConcreteDeep)
         assertEquals(0xFFF4F2ED, Palette.Limestone)
         assertEquals(0xFFE6E1D7, Palette.Travertine)
@@ -27,6 +28,11 @@ class PaletteTest {
 
     @Test fun darkErrorMeetsWcagAaOnInk() {
         val ratio = contrastRatio(Palette.ErrorBright, Palette.Ink)
+        org.junit.Assert.assertTrue("Expected >= 4.5 contrast ratio, was $ratio", ratio >= 4.5)
+    }
+
+    @Test fun darkOnSurfaceVariantMeetsWcagAaOnSlate() {
+        val ratio = contrastRatio(Palette.ConcreteBright, Palette.Slate)
         org.junit.Assert.assertTrue("Expected >= 4.5 contrast ratio, was $ratio", ratio >= 4.5)
     }
 

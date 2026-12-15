@@ -16,6 +16,7 @@ data class AlertEvent(
     val gsKt: Double?,
     val bearing: Double = 0.0,
     val extra: Int = 0,
+    val allSameRing: Boolean = true,
 )
 
 fun alertable(item: Aircraft, minAltFt: Int = MIN_ALERT_ALT_FT): Boolean {
@@ -59,11 +60,13 @@ fun newAlerts(
 fun coalesce(events: List<AlertEvent>): List<AlertEvent> {
     if (events.size <= 1) return events
     val closest = events.minWith(compareBy({ it.ring }, { it.miles }))
-    return listOf(closest.copy(extra = events.size - 1))
+    val sameRing = events.all { it.ring == closest.ring }
+    return listOf(closest.copy(extra = events.size - 1, allSameRing = sameRing))
 }
 
 fun titleFor(event: AlertEvent): String {
     if (event.extra > 0) {
+        if (!event.allSameRing) return "${event.extra + 1} aircraft nearby"
         val unit = if (event.ring == 1) "mile" else "miles"
         return "${event.extra + 1} aircraft within ${event.ring} $unit"
     }
@@ -81,7 +84,13 @@ fun bodyFor(event: AlertEvent): String {
         parts += String.format(Locale.US, "%.0f kt", speed)
     }
     var text = parts.joinToString(", ") + "."
-    if (event.extra > 0) text += " ${event.extra} more inside the same ring."
+    if (event.extra > 0) {
+        text += if (event.allSameRing) {
+            " ${event.extra} more inside the same ring."
+        } else {
+            " ${event.extra} more nearby."
+        }
+    }
     return text
 }
 

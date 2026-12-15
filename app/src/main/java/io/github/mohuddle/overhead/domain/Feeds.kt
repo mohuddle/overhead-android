@@ -2,6 +2,7 @@ package io.github.mohuddle.overhead.domain
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import java.util.Locale
 import kotlin.math.abs
@@ -9,6 +10,7 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.round
 
 private const val MI_PER_NM = 1.150779448
 private const val LIST_RADIUS_MI = 20.0
@@ -27,17 +29,20 @@ data class FeedChoice(
     val aircraft: List<Aircraft>,
     val provider: String,
     val error: String,
+    val retryAfterSeconds: Long? = null,
 )
 
 fun feedUrls(lat: Double, lon: Double): List<FeedEndpoint> {
     val needed = ceil(LIST_RADIUS_MI / MI_PER_NM).toInt()
     val nm = max(5, min(250, max(needed, QUERY_NM)))
-    val latText = String.format(Locale.US, "%.4f", lat)
-    val lonText = String.format(Locale.US, "%.4f", lon)
+    val qLat = round2(lat)
+    val qLon = round2(lon)
+    val latText = format2(qLat)
+    val lonText = format2(qLon)
     return listOf(
         FeedEndpoint("adsb.fi", "https://opendata.adsb.fi/api/v3/lat/$latText/lon/$lonText/dist/$nm"),
         FeedEndpoint("adsb.lol", "https://api.adsb.lol/v2/lat/$latText/lon/$lonText/dist/$nm"),
-        FeedEndpoint("opensky", openskyUrl(lat, lon, nm.toDouble())),
+        FeedEndpoint("opensky", openskyUrl(qLat, qLon, nm.toDouble())),
     )
 }
 
@@ -46,33 +51,51 @@ fun fetchWith(
     lat: Double,
     lon: Double,
     rings: List<Int>,
+    queryOpenskyWhenPrimariesEmpty: Boolean = false,
 ): FeedChoice {
     val origin = lat to lon
     val endpoints = feedUrls(lat, lon)
     val errors = mutableListOf<String>()
+    var retryAfterSeconds: Long? = null
     var remembered: FeedChoice? = null
     for (endpoint in endpoints.take(2)) {
         val aircraft = try {
             readAircraft(endpoint.name, get(endpoint.url, USER_AGENT), origin, rings)
         } catch (error: Exception) {
-            errors += "${endpoint.name}: ${error.message}"
+            if (error is HttpStatusException && error.retryAfterSeconds != null) {
+                retryAfterSeconds = maxOf(retryAfterSeconds ?: 0L, error.retryAfterSeconds)
+            }
+            errors += "${endpoint.name}: ${friendlyNetworkError(error)}"
             continue
         }
         if (aircraft.isNotEmpty()) return FeedChoice(true, aircraft, endpoint.name, "")
         remembered = FeedChoice(true, emptyList(), endpoint.name, "")
     }
+    // Skip OpenSky when both primary feeds succeeded cleanly with an empty sky to respect rate limits.
+    if (errors.isEmpty() && remembered != null && !queryOpenskyWhenPrimariesEmpty) {
+        return remembered
+    }
     val opensky = endpoints.last()
     val openskyAircraft = try {
         readAircraft(opensky.name, get(opensky.url, USER_AGENT), origin, rings)
     } catch (error: Exception) {
-        errors += "${opensky.name}: ${error.message}"
+        if (error is HttpStatusException && error.retryAfterSeconds != null) {
+            retryAfterSeconds = maxOf(retryAfterSeconds ?: 0L, error.retryAfterSeconds)
+        }
+        errors += "${opensky.name}: ${friendlyNetworkError(error)}"
         null
     }
     if (openskyAircraft != null && (openskyAircraft.isNotEmpty() || remembered == null)) {
         return FeedChoice(true, openskyAircraft, opensky.name, "")
     }
     remembered?.let { return it }
-    return FeedChoice(false, emptyList(), "", "ADS-B feeds failed (${errors.joinToString("; ")})")
+    return FeedChoice(
+        replace = false,
+        aircraft = emptyList(),
+        provider = "",
+        error = "ADS-B feeds failed (${errors.joinToString("; ")})",
+        retryAfterSeconds = retryAfterSeconds,
+    )
 }
 
 private fun readAircraft(
@@ -81,7 +104,13 @@ private fun readAircraft(
     origin: Pair<Double, Double>,
     rings: List<Int>,
 ): List<Aircraft> {
-    val root = JsonParser.parseString(body).asJsonObject
+    val parsed = try {
+        JsonParser.parseString(body)
+    } catch (_: JsonParseException) {
+        throw IllegalStateException("unexpected ADS-B payload")
+    }
+    if (!parsed.isJsonObject) throw IllegalStateException("unexpected ADS-B payload")
+    val root = parsed.asJsonObject
     val normalized = if (name == "opensky") {
         val states = root.get("states")
         val rows = if (states is JsonArray) states else JsonArray()
@@ -108,10 +137,12 @@ private fun openskyUrl(lat: Double, lon: Double, nm: Double): String {
     val loMin = max(-180.0, lon - dLon)
     val loMax = min(180.0, lon + dLon)
     return "https://opensky-network.org/api/states/all" +
-        "?lamin=${format4(laMin)}&lomin=${format4(loMin)}&lamax=${format4(laMax)}&lomax=${format4(loMax)}"
+        "?lamin=${format2(laMin)}&lomin=${format2(loMin)}&lamax=${format2(laMax)}&lomax=${format2(loMax)}"
 }
 
-private fun format4(value: Double): String = String.format(Locale.US, "%.4f", value)
+private fun round2(value: Double): Double = round(value * 100.0) / 100.0
+
+private fun format2(value: Double): String = String.format(Locale.US, "%.2f", value)
 
 private fun JsonObject.toExchangeMap(): Map<String, Any?> {
     val map = HashMap<String, Any?>(EXCHANGE_KEYS.size)

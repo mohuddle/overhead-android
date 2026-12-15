@@ -82,6 +82,12 @@ class NotifyPlanTest {
         assertFalse(canStartDataSyncFromBoot(36))
     }
 
+    @Test fun alertNotificationIdsAreDistinctPerRing() {
+        assertEquals(101, alertNotificationId(1))
+        assertEquals(105, alertNotificationId(5))
+        assertEquals(110, alertNotificationId(10))
+    }
+
     @Test fun watchSummaryReflectsLiveSkyState() {
         val place = Place(36.0626, -94.1574, "manual", "Fayetteville", null)
         assertEquals("Fayetteville · No aircraft in range", watchSummary(place, emptyList(), ""))

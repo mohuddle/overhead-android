@@ -114,6 +114,16 @@ class PollerTest {
         assertTrue(result.alerted.containsKey("a5d28c"))
     }
 
+    @Test fun nextPollDelayAppliesExponentialBackoffAndRetryAfter() {
+        assertEquals(30_000L, nextPollDelayMs(0))
+        assertEquals(60_000L, nextPollDelayMs(1))
+        assertEquals(120_000L, nextPollDelayMs(2))
+        assertEquals(240_000L, nextPollDelayMs(3))
+        assertEquals(240_000L, nextPollDelayMs(6))
+        assertEquals(180_000L, nextPollDelayMs(1, retryAfterSeconds = 180L))
+        assertEquals(600_000L, nextPollDelayMs(1, retryAfterSeconds = 9_999L))
+    }
+
     private fun place() = Place(36.0626, -94.1574, "manual", "Fayetteville", null)
 
     private fun success(aircraft: List<Aircraft>) = FeedChoice(

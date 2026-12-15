@@ -2,8 +2,8 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# Gson: TypeToken and reflective field access for alerted map persistence.
--keepattributes Signature
+# Gson: TypeToken and generic metadata under R8 full mode.
+-keepattributes Signature,EnclosingMethod,InnerClasses
 -keepattributes *Annotation*
 -keep class com.google.gson.reflect.TypeToken { *; }
--keep class * extends com.google.gson.reflect.TypeToken
+-keep class * extends com.google.gson.reflect.TypeToken { <init>(); }

@@ -103,6 +103,16 @@ class AircraftTest {
         assertEquals("0.8 mi N  N1", aircraftLine(plane))
     }
 
+    @Test fun globeUrlOrNullRejectsInvalidHex() {
+        assertEquals("https://globe.adsbexchange.com/?icao=a5d28c", globeUrlOrNull(" A5D28C "))
+        assertNull(globeUrlOrNull(""))
+        assertNull(globeUrlOrNull("xyz123"))
+        assertNull(globeUrlOrNull("12345"))
+        assertNull(globeUrlOrNull("1234567"))
+        assertNull(globeUrlOrNull("a5d28c&foo=bar"))
+        assertNull(globeUrlOrNull("a5d28c/evil"))
+    }
+
     @Test fun countsAreCumulative() {
         assertEquals(
             mapOf("1" to 1, "5" to 1, "10" to 1),
